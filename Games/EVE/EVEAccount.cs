@@ -1232,8 +1232,8 @@ namespace ISBoxerEVELauncher.Games.EVE
                     case WebExceptionStatus.Timeout:
                         return LoginResult.Timeout;
                     default:
-
-                        Windows.UnhandledResponseWindow urw = new Windows.UnhandledResponseWindow(response.ToString());
+                        string errorDetail = response != null ? response.ToString() : we.Message;
+                        Windows.UnhandledResponseWindow urw = new Windows.UnhandledResponseWindow(errorDetail);
                         urw.ShowDialog();
                         return LoginResult.Error;
                 }
@@ -1358,12 +1358,12 @@ namespace ISBoxerEVELauncher.Games.EVE
                 return result;
             }
 
-            var req = RequestResponse.CreatePostRequest(uri, sisi, true, "URL", Cookies);
+            var postUri = RequestResponse.GetLoginPostUri(sisi, state.ToString(), challengeHash);
+            var req = RequestResponse.CreatePostRequest(postUri, sisi, true, "URL", Cookies);
 
             using (SecureBytesWrapper body = new SecureBytesWrapper())
             {
-                byte[] body1 = Encoding.ASCII.GetBytes(String.Format("__RequestVerificationToken={1}&UserName={0}&Password=", Uri.EscapeDataString(Username), Uri.EscapeDataString(RequestVerificationToken)));
-                //                byte[] body1 = Encoding.ASCII.GetBytes(String.Format("UserName={0}&Password=", Uri.EscapeDataString(Username)));
+                byte[] body1 = Encoding.ASCII.GetBytes(String.Format("ClientIdentifier=eveLauncherTQ&__RequestVerificationToken={1}&UserName={0}&Password=", Uri.EscapeDataString(Username), Uri.EscapeDataString(RequestVerificationToken)));
                 using (SecureStringWrapper ssw = new SecureStringWrapper(SecurePassword, Encoding.ASCII))
                 {
                     using (SecureBytesWrapper escapedPassword = new SecureBytesWrapper())

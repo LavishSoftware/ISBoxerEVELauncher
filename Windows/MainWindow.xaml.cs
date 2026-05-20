@@ -443,6 +443,19 @@ namespace ISBoxerEVELauncher.Windows
                 App.Settings.Store();
             }
         }
+        
+        public bool UseRefreshTokens
+        {
+            get
+            {
+                return App.Settings.UseRefreshTokens;
+            }
+            set
+            {
+                App.Settings.UseRefreshTokens = value;
+                App.Settings.Store();
+            }
+        }
 
         private void buttonBrowse_Click(object sender, RoutedEventArgs e)
         {
@@ -573,6 +586,126 @@ namespace ISBoxerEVELauncher.Windows
 
         }
 
+        private EVEAccount _contextMenuTargetAccount;
+
+        private void listAccounts_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            var element = e.OriginalSource as DependencyObject;
+            ListBoxItem container = null;
+            while (element != null && element != listAccounts)
+            {
+                container = element as ListBoxItem;
+                if (container != null) break;
+                element = System.Windows.Media.VisualTreeHelper.GetParent(element)
+                         ?? System.Windows.LogicalTreeHelper.GetParent(element);
+            }
+            if (container == null)
+            {
+                e.Handled = true;
+                _contextMenuTargetAccount = null;
+                return;
+            }
+            _contextMenuTargetAccount = container.DataContext as EVEAccount;
+        }
+
+        private void menuSetPassword_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            var account = _contextMenuTargetAccount;
+            if (account == null) return;
+            var el = new EVELogin(account, true) { Owner = this };
+            el.ShowDialog();
+            if (el.DialogResult.HasValue && el.DialogResult.Value)
+            {
+                App.Settings.Store();
+            }
+        }
+
+        private void buttonImportFromLauncher_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+
+            if (!App.Settings.UseRefreshTokens || !App.Settings.UseMasterKey)
+            {
+                MessageBox.Show("To import refresh tokens, enable 'Save credentials (securely)' and 'Use OAuth2 Refresh Tokens' first. Imported tokens are encrypted with your Master Password.");
+                return;
+            }
+
+            if (!EVELauncherStateReader.StateFileExists())
+            {
+                MessageBox.Show("EVE Launcher state not found. Make sure the official EVE Launcher is installed and you've signed into at least one account.");
+                return;
+            }
+
+            List<ImportCandidate> candidates;
+            try
+            {
+                candidates = EVELauncherStateReader.Read();
+            }
+            catch (System.Security.Cryptography.CryptographicException ex)
+            {
+                MessageBox.Show("Failed to decrypt EVE Launcher state. If you copied this profile from another Windows account, the encrypted key cannot be unwrapped on this machine.\n\n" + ex.Message);
+                return;
+            }
+            catch (PlatformNotSupportedException)
+            {
+                MessageBox.Show("AES-GCM is not available on this Windows version. Importing from the EVE Launcher requires Windows 10 1809 or newer.");
+                return;
+            }
+            catch (System.IO.IOException ex)
+            {
+                MessageBox.Show("Failed to read EVE Launcher state: " + ex.Message);
+                return;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("EVE Launcher state appears to be in an unexpected format: " + ex.Message);
+                return;
+            }
+
+            if (candidates.Count == 0)
+            {
+                MessageBox.Show("No accounts with refresh tokens were found in EVE Launcher state.");
+                return;
+            }
+
+            var dlg = new ImportFromEVELauncherWindow(candidates, App.Settings.Accounts) { Owner = this };
+            dlg.ShowDialog();
+            if (!(dlg.DialogResult.HasValue && dlg.DialogResult.Value))
+                return;
+
+            int added = 0;
+            int updated = 0;
+            foreach (var c in dlg.SelectedCandidates)
+            {
+                var ss = new System.Security.SecureString();
+                foreach (char ch in c.RefreshToken)
+                    ss.AppendChar(ch);
+                ss.MakeReadOnly();
+
+                var existing = App.Settings.Accounts.FirstOrDefault(a => !string.IsNullOrEmpty(a.Username)
+                    && a.Username.Equals(c.Username, StringComparison.InvariantCultureIgnoreCase));
+
+                if (existing != null)
+                {
+                    existing.SecureTranquilityRefreshToken = ss;
+                    existing.EncryptTranquilityRefreshToken();
+                    updated++;
+                }
+                else
+                {
+                    var acct = new EVEAccount { Username = c.Username };
+                    acct.SecureTranquilityRefreshToken = ss;
+                    acct.EncryptTranquilityRefreshToken();
+                    App.Settings.Accounts.Add(acct);
+                    added++;
+                }
+            }
+
+            App.Settings.Store();
+            MessageBox.Show(string.Format("Import complete. {0} added, {1} updated.", added, updated));
+        }
+
         private void checkSavePasswords_Click(object sender, RoutedEventArgs e)
         {
             e.Handled = true;
@@ -588,7 +721,7 @@ namespace ISBoxerEVELauncher.Windows
                 // clear master key
                 if (App.Settings.UseMasterKey)
                 {
-                    switch (MessageBox.Show("By un-checking this box, this launcher will immediately clear out all *saved* passwords. Do you wish to continue?", "Wait! You are about to lose any saved passwords!", MessageBoxButton.YesNo))
+                    switch (MessageBox.Show("By un-checking this box, this launcher will immediately clear out saved credentials protected by your Master Password. Do you wish to continue?", "Wait! You are about to lose saved credentials!", MessageBoxButton.YesNo))
                     {
                         case MessageBoxResult.Yes:
                             App.Settings.ClearPasswordMasterKey();
@@ -978,6 +1111,25 @@ namespace ISBoxerEVELauncher.Windows
             foreach (EVECharacter toDelete in deleteCharacters)
             {
                 Characters.Remove(toDelete);
+            }
+        }
+
+        private void buttonClearTokens_Click(object sender, RoutedEventArgs e)
+        {
+            switch (MessageBox.Show(
+                        "Are you sure you want to clear stored refresh tokens for the selected accounts? This will require all accounts to re-authenticate the next time they are used.",
+                        "Wait! You are about to clear all stored refresh tokens!", MessageBoxButton.YesNo))
+            {
+                case MessageBoxResult.Yes:
+                    foreach (EVEAccount acct in listAccounts.SelectedItems)
+                    {
+                        acct.ClearRefreshToken();
+                    }
+
+                    App.Settings.Store();
+                    break;
+                default:
+                    return;
             }
         }
     }

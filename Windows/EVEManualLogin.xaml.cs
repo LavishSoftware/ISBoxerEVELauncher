@@ -108,7 +108,7 @@ namespace ISBoxerEVELauncher.Windows
                 Debug.Info($"Navigated to URL: {url}");
                 Debug.Info($"HTML: {html}");
                 
-                if (html.Contains("loginForm") && App.Settings.ManualLoginAutofill)
+                if (html.Contains("username-login-postback-form") && App.Settings.ManualLoginAutofill)
                 {
                     FillAndCheckState(LoginState.LoginForm);
                     // Fill in username and password
@@ -118,7 +118,7 @@ namespace ISBoxerEVELauncher.Windows
                     string script = $@"
                         document.getElementById('UserName').value = '{_account.Username}';
                         document.getElementById('Password').value = '{password}';
-                        document.forms['loginForm'].submit();
+                        document.getElementById('username-login-postback-form').submit();
                     ";
                     await WebView2.CoreWebView2.ExecuteScriptAsync(script);
                     return;
